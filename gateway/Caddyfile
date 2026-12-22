@@ -73,4 +73,16 @@
 	handle {
 		respond "Not found" 404
 	}
+
+	# While DeepCode (re)starts, show a page that retries by itself instead of an error.
+	handle_errors 502 503 504 {
+		header Content-Type "text/html; charset=utf-8"
+		header Retry-After 3
+		header Cache-Control no-store
+		respond <<HTML
+			<!doctype html><meta charset=utf-8><meta http-equiv="refresh" content="3"><title>DeepCode</title>
+			<body style="font:16px system-ui,sans-serif;background:#111315;color:#e8e8e8;display:grid;place-items:center;min-height:100vh;margin:0">
+			<p>DeepCode is starting. This page will continue by itself&hellip;</p>
+			HTML 503
+	}
 }

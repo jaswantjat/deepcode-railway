@@ -36,6 +36,10 @@ fi
 
 # Start DeepCode's local service (127.0.0.1 only) before Caddy takes traffic.
 cd /data/projects
-deepcode web --no-open --json --port "${DEEPCODE_INTERNAL_PORT:-3081}" >/dev/null || true
+for attempt in 1 2 3 4; do
+  if deepcode web --no-open --json --port "${DEEPCODE_INTERNAL_PORT:-3081}" >/dev/null 2>&1; then break; fi
+  echo "Waiting for DeepCode to start (attempt $attempt)..." >&2
+  sleep 5
+done
 
 exec caddy run --config /opt/gateway/Caddyfile --adapter caddyfile
