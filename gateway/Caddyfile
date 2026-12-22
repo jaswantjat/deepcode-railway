@@ -14,18 +14,23 @@
 }
 
 :{$PORT} {
-	# Public readiness check for Railway (no password).
+	# Public readiness check for Railway.
 	handle /healthz {
 		rewrite * /health/ready
 		reverse_proxy 127.0.0.1:{$DEEPCODE_INTERNAL_PORT} {
 			header_up Host 127.0.0.1:{$DEEPCODE_INTERNAL_PORT}
 			header_up -Origin
 			header_up -Authorization
+			header_up -Cookie
 		}
 	}
 
-	# The only password prompt. It sets an HttpOnly gate cookie and hands the browser a
-	# one-time DeepCode Web sign-in ticket (redeemed by DeepCode's own page script).
+	# One-click private access link (DEEPCODE_ACCESS_URL). The helper checks the token.
+	handle /open/* {
+		reverse_proxy 127.0.0.1:3090
+	}
+
+	# Password fallback.
 	handle /login {
 		basic_auth {
 			{$DEEPCODE_USERNAME} {$DEEPCODE_PASSWORD_HASH}
@@ -33,21 +38,28 @@
 		reverse_proxy 127.0.0.1:3090
 	}
 
-	@nogate not expression {cookie.dcgate} == "{$DEEPCODE_GATE_TOKEN}"
-
-	# Pages a person opens: need the gate cookie, otherwise go to the password step.
-	@pages path / /index.html /terminal /terminal/*
+	# Pages a person opens: need the remembered-device cookie.
+	@pages path / /index.html /start /gateway/* /terminal /terminal/*
 	handle @pages {
-		redir @nogate /login 302
-
-		handle / {
+		@welcome {
+			path /
+			expression {cookie.dcgate} != "{$DEEPCODE_GATE_TOKEN}"
+		}
+		handle @welcome {
+			rewrite * /welcome
 			reverse_proxy 127.0.0.1:3090
 		}
+		@nogate_inner {
+			not path /
+			expression {cookie.dcgate} != "{$DEEPCODE_GATE_TOKEN}"
+		}
+		redir @nogate_inner / 302
+
 		handle /terminal* {
 			reverse_proxy 127.0.0.1:7681
 		}
 		handle {
-			import deepcode
+			reverse_proxy 127.0.0.1:3090
 		}
 	}
 
