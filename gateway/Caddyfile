@@ -1,0 +1,64 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+(deepcode) {
+	reverse_proxy 127.0.0.1:{$DEEPCODE_INTERNAL_PORT} {
+		# DeepCode only accepts its own local address, so present every request that way.
+		header_up Host 127.0.0.1:{$DEEPCODE_INTERNAL_PORT}
+		header_up Origin http://127.0.0.1:{$DEEPCODE_INTERNAL_PORT}
+		header_up -Cookie
+	}
+}
+
+:{$PORT} {
+	# Public readiness check for Railway (no password).
+	handle /healthz {
+		rewrite * /health/ready
+		reverse_proxy 127.0.0.1:{$DEEPCODE_INTERNAL_PORT} {
+			header_up Host 127.0.0.1:{$DEEPCODE_INTERNAL_PORT}
+			header_up -Origin
+			header_up -Authorization
+		}
+	}
+
+	# The only password prompt. It sets an HttpOnly gate cookie and hands the browser a
+	# one-time DeepCode Web sign-in ticket (redeemed by DeepCode's own page script).
+	handle /login {
+		basic_auth {
+			{$DEEPCODE_USERNAME} {$DEEPCODE_PASSWORD_HASH}
+		}
+		reverse_proxy 127.0.0.1:3090
+	}
+
+	@nogate not expression {cookie.dcgate} == "{$DEEPCODE_GATE_TOKEN}"
+
+	# Pages a person opens: need the gate cookie, otherwise go to the password step.
+	@pages path / /index.html /terminal /terminal/*
+	handle @pages {
+		redir @nogate /login 302
+
+		handle / {
+			reverse_proxy 127.0.0.1:3090
+		}
+		handle /terminal* {
+			reverse_proxy 127.0.0.1:7681
+		}
+		handle {
+			import deepcode
+		}
+	}
+
+	# DeepCode's own API. Its page sends no cookies (credentials: omit); every call here is
+	# checked by DeepCode itself: a one-time ticket for /auth/exchange, a session for /api/*.
+	@deepcode_api path /auth/* /api/* /assets/* /web-build.json
+	handle @deepcode_api {
+		import deepcode
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+}
